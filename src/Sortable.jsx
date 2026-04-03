@@ -1,226 +1,349 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Sortable from 'sortablejs';
+import BookCard from './components/BookCard';
+import ShelfStats from './components/ShelfStats';
+import {
+  createBook,
+  filterBooks,
+  hasDuplicateBook,
+  moveBookInList,
+  SEED_BOOKS,
+  SHELVES,
+} from './utils/bookHelpers';
+import { buildBooksExportPayload, loadBooks, saveBooks } from './utils/storage';
 
 export default function BookTrackerApp() {
-    const [books, setBooks] = useState([]);
-    const [formData, setFormData] = useState({
-        title: "",
-        author: "",
-        status: "To Read",
+  const [books, setBooks] = useState(() => loadBooks(SEED_BOOKS));
+  const [formData, setFormData] = useState({
+    title: '',
+    author: '',
+    status: 'To Read',
+    rating: 0,
+  });
+  const [searchQuery, setSearchQuery] = useState('');
+  const [shelfFilter, setShelfFilter] = useState('All');
+  const [formError, setFormError] = useState('');
+
+  const titleId = useId();
+  const authorId = useId();
+  const statusId = useId();
+  const searchId = useId();
+  const filterId = useId();
+
+  const shelfRefs = useRef({});
+  const booksRef = useRef(books);
+  booksRef.current = books;
+
+  useEffect(() => {
+    saveBooks(books);
+  }, [books]);
+
+  useEffect(() => {
+    const instances = [];
+
+    for (const shelf of SHELVES) {
+      const container = shelfRefs.current[shelf.id];
+      if (!container) continue;
+
+      const sortable = Sortable.create(container, {
+        group: 'books',
+        animation: 150,
+        ghostClass: 'sortable-ghost',
+        onAdd(evt) {
+          const bookId = evt.item.dataset.id;
+          const toStatus = evt.to.dataset.status;
+          const targetIndex = evt.newIndex ?? null;
+
+          // Restore DOM node to its original list before React state reconciles.
+          evt.from.insertBefore(evt.item, evt.from.children[evt.oldIndex] || null);
+          if (!bookId || !toStatus) return;
+
+          setBooks((prev) => moveBookInList(prev, bookId, toStatus, targetIndex));
+        },
+        onEnd(evt) {
+          if (evt.from !== evt.to) return;
+          const bookId = evt.item.dataset.id;
+          const status = evt.from.dataset.status;
+          const targetIndex = evt.newIndex ?? null;
+
+          evt.from.insertBefore(evt.item, evt.from.children[evt.oldIndex] || null);
+          if (!bookId || !status) return;
+
+          setBooks((prev) => moveBookInList(prev, bookId, status, targetIndex));
+        },
+      });
+
+      instances.push(sortable);
+    }
+
+    return () => {
+      for (const instance of instances) {
+        instance.destroy();
+      }
+    };
+  }, []);
+
+  const visibleBooks = useMemo(
+    () => filterBooks(books, searchQuery, shelfFilter),
+    [books, searchQuery, shelfFilter],
+  );
+
+  const handleFieldChange = (event) => {
+    const { name, value } = event.target;
+    setFormError('');
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+  };
+
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    const title = formData.title.trim();
+    const author = formData.author.trim();
+
+    if (!title || !author) {
+      setFormError('Please provide both a book title and an author.');
+      return;
+    }
+
+    if (hasDuplicateBook(booksRef.current, title, formData.status)) {
+      setFormError(`"${title}" is already on the ${formData.status} shelf.`);
+      return;
+    }
+
+    const nextBook = createBook({
+      title,
+      author,
+      status: formData.status,
+      rating: formData.rating,
     });
+    setBooks((prev) => [...prev, nextBook]);
+    setFormData({ title: '', author: '', status: formData.status, rating: 0 });
+    setFormError('');
+  };
 
-    const toReadRef = useRef(null);
-    const readingRef = useRef(null);
-    const completedRef = useRef(null);
+  const handleDelete = useCallback((bookId) => {
+    setBooks((prev) => prev.filter((book) => book.id !== bookId));
+  }, []);
 
-    const getBooksByStatus = (status) =>
-        books.filter((book) => book.status === status);
+  const handleMoveStatus = useCallback((bookId, nextStatus) => {
+    setBooks((prev) => moveBookInList(prev, bookId, nextStatus));
+  }, []);
 
-    const getBookGlobalIndex = (status, columnIndex) => {
-        let count = 0;
-        for (let i = 0; i < books.length; i++) {
-            if (books[i].status === status) {
-                if (count === columnIndex) return i;
-                count++;
-            }
-        }
-        return -1;
-    };
-
-    const booksRef = useRef(books);
-    useEffect(() => {
-        booksRef.current = books;
-    }, [books]);
-
-    useEffect(() => {
-        const columns = [
-            { ref: toReadRef, status: 'To Read' },
-            { ref: readingRef, status: 'Reading' },
-            { ref: completedRef, status: 'Completed' }
-        ];
-
-        columns.forEach(({ ref, status }) => {
-            if (!ref.current) return;
-            const sortable = Sortable.create(ref.current, {
-                group: 'books',
-                animation: 150,
-                fallbackOnBody: true,
-                removeOnSpill: false,
-                ghostClass: 'sortable-ghost',
-                onAdd: function (evt) {
-                    const fromStatus = evt.from.dataset.status;
-                    const toStatus = evt.to.dataset.status;
-                    const oldIndex = evt.oldIndex;
-                    const newIndex = evt.newIndex;
-
-                    const books = booksRef.current;
-                    const globalOldIndex = getBookGlobalIndex(fromStatus, oldIndex);
-                    const movedBook = books[globalOldIndex];
-
-                    let newBooks = books.filter((_, i) => i !== globalOldIndex);
-
-                    let insertAt = 0;
-                    let count = 0;
-                    for (let i = 0; i < newBooks.length; i++) {
-                        if (newBooks[i].status === toStatus) {
-                            if (count === newIndex) {
-                                insertAt = i;
-                                break;
-                            }
-                            count++;
-                        }
-                        if (i === newBooks.length - 1) insertAt = newBooks.length;
-                    }
-                    if (getBooksByStatus(toStatus).length === 0) insertAt = newBooks.length;
-
-                    const updatedBook = { ...movedBook, status: toStatus };
-                    newBooks.splice(insertAt, 0, updatedBook);
-
-                    setBooks(newBooks);
-                },
-                onEnd: function (evt) {
-                    if (evt.from === evt.to) {
-                        const status = evt.from.dataset.status;
-                        const oldIndex = evt.oldIndex;
-                        const newIndex = evt.newIndex;
-
-                        const books = booksRef.current;
-                        const globalOldIndex = getBookGlobalIndex(status, oldIndex);
-                        const globalNewIndex = getBookGlobalIndex(status, newIndex);
-
-                        let newBooks = [...books];
-                        const [movedBook] = newBooks.splice(globalOldIndex, 1);
-                        newBooks.splice(globalNewIndex, 0, movedBook);
-
-                        setBooks(newBooks);
-                    }
-                }
-            });
-
-            // Store reference to sortable for cleanup
-            ref.current._sortable = sortable;
-        });
-
-        return () => {
-            columns.forEach(({ ref }) => {
-                if (ref.current && ref.current._sortable) {
-                    ref.current._sortable.destroy();
-                }
-            });
-        };
-    }, []);
-
-    const HandleChange = (e) => {
-        setFormData((prev) => ({
-            ...prev,
-            [e.target.name]: e.target.value,
-        }));
-    };
-
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        if (!formData.title || !formData.author) return;
-
-        const newBook = {
-            ...formData,
-        };
-        setBooks((prevBooks) => [...prevBooks, newBook]);
-        setFormData({ title: '', author: '', status: 'To Read' });
-    };
-
-    const handleDelete = (globalIndex) => {
-        setBooks(books.filter((_, i) => i !== globalIndex));
-    };
-
-    return (
-        <div className='px-[10%]'>
-            <h1 className='text-[2em] font-bold mb-4'>📚 Book Reading Tracker</h1>
-
-            <form onSubmit={handleSubmit} className='mb-8 p-4 bg-gray-100 rounded-lg'>
-                <div className='grid grid-cols-1 md:grid-cols-3 gap-4 mb-4'>
-                    <input
-                        type='text'
-                        name='title'
-                        placeholder='Book Title'
-                        onChange={HandleChange}
-                        value={formData.title}
-                        className='p-2 border rounded'
-                        required
-                    />
-                    <input
-                        type='text'
-                        name='author'
-                        placeholder='Author'
-                        onChange={HandleChange}
-                        value={formData.author}
-                        className='p-2 border rounded'
-                        required
-                    />
-                    <select
-                        className='p-2 border rounded'
-                        onChange={HandleChange}
-                        name='status'
-                        value={formData.status}
-                    >
-                        <option value='To Read'>To Read</option>
-                        <option value='Reading'>Reading</option>
-                        <option value='Completed'>Completed</option>
-                    </select>
-                </div>
-                <button type='submit' className='text-white bg-green-600 py-2 px-4 rounded-lg'>
-                    Add Book
-                </button>
-            </form>
-
-            <div className='grid grid-cols-1 md:grid-cols-3 gap-5'>
-                {/* To Read */}
-                <div className='bg-yellow-500 text-white p-4 rounded-lg' ref={toReadRef} data-status='To Read'>
-                    <h2 className='text-[1.5em] font-bold mb-6'>To Read</h2>
-                    {getBooksByStatus('To Read').map((book, index) => {
-                        const globalIndex = getBookGlobalIndex('To Read', index);
-                        if (!book || !book.title) return null;
-                        return (
-                            <div key={globalIndex} className='p-4 mb-4 bg-gray-200 text-black rounded-lg cursor-move'>
-                                <h3 className='text-xl font-semibold'>{book.title}</h3>
-                                <p className='text-gray-700'>Author: {book.author}</p>
-                                <button onClick={() => handleDelete(globalIndex)} className='text-red-600 hover:underline'>Delete</button>
-                            </div>
-                        );
-                    })}
-                </div>
-
-                {/* Reading */}
-                <div className='bg-blue-500 text-white p-4 rounded-lg' ref={readingRef} data-status='Reading'>
-                    <h2 className='text-[1.5em] font-bold mb-6'>Reading</h2>
-                    {getBooksByStatus('Reading').map((book, index) => {
-                        const globalIndex = getBookGlobalIndex('Reading', index);
-                        if (!book || !book.title) return null;
-                        return (
-                            <div key={globalIndex} className='p-4 mb-4 bg-gray-200 text-black rounded-lg cursor-move'>
-                                <h3 className='text-xl font-semibold'>{book.title}</h3>
-                                <p className='text-gray-700'>Author: {book.author}</p>
-                                <button onClick={() => handleDelete(globalIndex)} className='text-red-600 hover:underline'>Delete</button>
-                            </div>
-                        );
-                    })}
-                </div>
-
-                {/* Completed */}
-                <div className='bg-green-500 text-white p-4 rounded-lg' ref={completedRef} data-status='Completed'>
-                    <h2 className='text-[1.5em] font-bold mb-6'>Completed</h2>
-                    {getBooksByStatus('Completed').map((book, index) => {
-                        const globalIndex = getBookGlobalIndex('Completed', index);
-                        if (!book || !book.title) return null;
-                        return (
-                            <div key={globalIndex} className='p-4 mb-4 bg-gray-200 text-black rounded-lg cursor-move'>
-                                <h3 className='text-xl font-semibold'>{book.title}</h3>
-                                <p className='text-gray-700'>Author: {book.author}</p>
-                                <button onClick={() => handleDelete(globalIndex)} className='text-red-600 hover:underline'>Delete</button>
-                            </div>
-                        );
-                    })}
-                </div>
-            </div>
-        </div>
+  const handleRate = useCallback((bookId, nextRating) => {
+    setBooks((prev) =>
+      prev.map((book) => (book.id === bookId ? { ...book, rating: nextRating } : book)),
     );
+  }, []);
+
+  const handleClearCompleted = () => {
+    setBooks((prev) => prev.filter((book) => book.status !== 'Completed'));
+  };
+
+  const handleResetDemo = () => {
+    setBooks(SEED_BOOKS);
+    setSearchQuery('');
+    setShelfFilter('All');
+    setFormError('');
+  };
+
+  const handleExportJson = () => {
+    const payload = buildBooksExportPayload(books);
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'reading-list.json';
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 py-8">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-slate-900">
+            Book Reading Tracker
+          </h1>
+          <p className="text-sm text-slate-600">
+            Drag cards across shelves or use keyboard buttons to organize your reading queue.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Export JSON
+          </button>
+          <button
+            type="button"
+            onClick={handleClearCompleted}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Clear Completed
+          </button>
+          <button
+            type="button"
+            onClick={handleResetDemo}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Reset Demo Books
+          </button>
+        </div>
+      </header>
+
+      <ShelfStats books={books} />
+
+      <form
+        onSubmit={handleSubmit}
+        className="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-4"
+        noValidate
+      >
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div>
+            <label htmlFor={titleId} className="mb-1 block text-xs font-semibold text-slate-700">
+              Book Title
+            </label>
+            <input
+              id={titleId}
+              type="text"
+              name="title"
+              placeholder="e.g. Designing Data-Intensive Applications"
+              onChange={handleFieldChange}
+              value={formData.title}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              required
+            />
+          </div>
+
+          <div>
+            <label htmlFor={authorId} className="mb-1 block text-xs font-semibold text-slate-700">
+              Author
+            </label>
+            <input
+              id={authorId}
+              type="text"
+              name="author"
+              placeholder="e.g. Martin Kleppmann"
+              onChange={handleFieldChange}
+              value={formData.author}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              required
+            />
+          </div>
+
+          <div>
+            <label htmlFor={statusId} className="mb-1 block text-xs font-semibold text-slate-700">
+              Shelf
+            </label>
+            <select
+              id={statusId}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              onChange={handleFieldChange}
+              name="status"
+              value={formData.status}
+            >
+              {SHELVES.map((shelf) => (
+                <option key={shelf.id} value={shelf.id}>
+                  {shelf.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="submit"
+            className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500"
+          >
+            Add Book
+          </button>
+          {formError ? (
+            <p role="alert" className="text-sm font-medium text-rose-600">
+              {formError}
+            </p>
+          ) : null}
+        </div>
+      </form>
+
+      <section
+        aria-label="Filter books"
+        className="mb-6 flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4"
+      >
+        <div className="min-w-[220px] flex-1">
+          <label htmlFor={searchId} className="mb-1 block text-xs font-semibold text-slate-700">
+            Search by Title or Author
+          </label>
+          <input
+            id={searchId}
+            type="search"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Filter reading list..."
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+
+        <div>
+          <label htmlFor={filterId} className="mb-1 block text-xs font-semibold text-slate-700">
+            Shelf View
+          </label>
+          <select
+            id={filterId}
+            value={shelfFilter}
+            onChange={(event) => setShelfFilter(event.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          >
+            <option value="All">All Shelves</option>
+            {SHELVES.map((shelf) => (
+              <option key={shelf.id} value={shelf.id}>
+                {shelf.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </section>
+
+      <section aria-label="Reading shelves" className="grid grid-cols-1 gap-5 md:grid-cols-3">
+        {SHELVES.map((shelf) => {
+          const shelfBooks = visibleBooks.filter((book) => book.status === shelf.id);
+          return (
+            <div key={shelf.id} className="flex flex-col rounded-xl bg-slate-100 p-4">
+              <div
+                className={`mb-4 flex items-center justify-between rounded-lg px-3 py-2 text-white ${shelf.headerBg}`}
+              >
+                <h2 className="text-base font-bold">{shelf.label}</h2>
+                <span className="rounded-full bg-black/20 px-2 py-0.5 text-xs font-semibold">
+                  {shelfBooks.length}
+                </span>
+              </div>
+
+              <div
+                ref={(el) => {
+                  shelfRefs.current[shelf.id] = el;
+                }}
+                data-status={shelf.id}
+                className="flex min-h-[160px] flex-col gap-3"
+              >
+                {shelfBooks.map((book) => (
+                  <BookCard
+                    key={book.id}
+                    book={book}
+                    onDelete={handleDelete}
+                    onMoveStatus={handleMoveStatus}
+                    onRate={handleRate}
+                  />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </section>
+    </main>
+  );
 }
