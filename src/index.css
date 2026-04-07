@@ -1,1 +1,16 @@
 @import "tailwindcss";
+
+:root {
+  accent-color: #0284c7;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}
+
+.sortable-ghost {
+  opacity: 0.45;
+}
