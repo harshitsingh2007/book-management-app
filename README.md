@@ -1,12 +1,20 @@
-# React + Vite
+# Book Reading Tracker
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Interactive Kanban reading tracker built with React 19, Vite, Tailwind CSS v4, and SortableJS.
 
-Currently, two official plugins are available:
+## Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- **Three Reading Shelves**: `To Read`, `Reading`, and `Completed` with drag-and-drop plus accessible keyboard move buttons.
+- **Persistence & Export**: Automatic `localStorage` saving and one-click JSON backup export.
+- **Search, Filter & Stats**: Filter by title, author, or shelf and track overall completion percentage.
+- **Star Ratings & Duplicate Protection**: Rate books `1–5` and block duplicate titles within the same shelf.
 
-## Expanding the ESLint configuration
+## Scripts
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+```bash
+npm install
+npm run dev     # Start local Vite dev server
+npm run lint    # Run ESLint
+npm test        # Run node:test unit suite
+npm run build   # Build production bundle
+```
