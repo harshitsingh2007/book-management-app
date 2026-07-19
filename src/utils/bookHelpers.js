@@ -93,3 +93,14 @@ export function moveBookInList(books, bookId, nextStatus, targetIndex = null) {
   nextList.splice(insertAt, 0, updated);
   return nextList;
 }
+
+export function sortBooks(books, sortBy = 'manual') {
+  const list = [...books];
+  if (sortBy === 'rating-desc') {
+    return list.sort((a, b) => (b.rating || 0) - (a.rating || 0) || a.title.localeCompare(b.title));
+  }
+  if (sortBy === 'title-asc') {
+    return list.sort((a, b) => a.title.localeCompare(b.title));
+  }
+  return list;
+}
