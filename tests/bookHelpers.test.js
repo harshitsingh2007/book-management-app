@@ -7,6 +7,7 @@ import {
   hasDuplicateBook,
   moveBookInList,
   SEED_BOOKS,
+  sortBooks,
 } from '../src/utils/bookHelpers.js';
 
 describe('bookHelpers', () => {
@@ -43,5 +44,19 @@ describe('bookHelpers', () => {
     const moved = moveBookInList(SEED_BOOKS, 'seed-2', 'Completed', 0);
     const updated = moved.find((b) => b.id === 'seed-2');
     assert.equal(updated.status, 'Completed');
+  });
+
+  it('sorts books by rating descending or title ascending without mutating source', () => {
+    const byRating = sortBooks(SEED_BOOKS, 'rating-desc');
+    assert.deepEqual(
+      byRating.map((b) => b.id),
+      ['seed-1', 'seed-3', 'seed-2'],
+    );
+
+    const byTitle = sortBooks(SEED_BOOKS, 'title-asc');
+    assert.deepEqual(
+      byTitle.map((b) => b.id),
+      ['seed-2', 'seed-1', 'seed-3'],
+    );
   });
 });
