@@ -9,6 +9,7 @@ import {
   moveBookInList,
   SEED_BOOKS,
   SHELVES,
+  sortBooks,
 } from './utils/bookHelpers';
 import { buildBooksExportPayload, loadBooks, saveBooks } from './utils/storage';
 
@@ -22,6 +23,8 @@ export default function BookTrackerApp() {
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [shelfFilter, setShelfFilter] = useState('All');
+  const [sortBy, setSortBy] = useState('manual');
+  const [sortAnnouncement, setSortAnnouncement] = useState('');
   const [formError, setFormError] = useState('');
 
   const titleId = useId();
@@ -29,6 +32,7 @@ export default function BookTrackerApp() {
   const statusId = useId();
   const searchId = useId();
   const filterId = useId();
+  const sortId = useId();
 
   const shelfRefs = useRef({});
   const booksRef = useRef(books);
@@ -84,9 +88,20 @@ export default function BookTrackerApp() {
   }, []);
 
   const visibleBooks = useMemo(
-    () => filterBooks(books, searchQuery, shelfFilter),
-    [books, searchQuery, shelfFilter],
+    () => sortBooks(filterBooks(books, searchQuery, shelfFilter), sortBy),
+    [books, searchQuery, shelfFilter, sortBy],
   );
+
+  const handleSortChange = (event) => {
+    const nextSort = event.target.value;
+    setSortBy(nextSort);
+    const labelMap = {
+      manual: 'Manual shelf order',
+      'rating-desc': 'Highest rated',
+      'title-asc': 'Title A to Z',
+    };
+    setSortAnnouncement(`Sorted by ${labelMap[nextSort] || nextSort}, ${visibleBooks.length} books`);
+  };
 
   const handleFieldChange = (event) => {
     const { name, value } = event.target;
@@ -307,7 +322,27 @@ export default function BookTrackerApp() {
             ))}
           </select>
         </div>
+
+        <div>
+          <label htmlFor={sortId} className="mb-1 block text-xs font-semibold text-slate-700">
+            Sort Order
+          </label>
+          <select
+            id={sortId}
+            value={sortBy}
+            onChange={handleSortChange}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          >
+            <option value="manual">Manual Order</option>
+            <option value="rating-desc">Highest Rated</option>
+            <option value="title-asc">Title A–Z</option>
+          </select>
+        </div>
       </section>
+
+      <p role="status" className="sr-only">
+        {sortAnnouncement}
+      </p>
 
       <section aria-label="Reading shelves" className="grid grid-cols-1 gap-5 md:grid-cols-3">
         {SHELVES.map((shelf) => {
